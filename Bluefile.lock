@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "bluefile_b3": "b3:0452d6845e30efb1554a5c4ee505f8aa75e0efc7ec4926a0d16cfa2bbe0c52df",
+  "bluefile_b3": "b3:3b0ec210826011960e15b51daff85e28fd4771bd4ba9c9dc9a783378cd1c7a66",
   "manifest": {
     "schema": 1,
     "name": "bidama-gamen",
@@ -19,7 +19,8 @@
         "inputs": [
           "bidamas",
           "heni"
-        ]
+        ],
+        "stage": "ci"
       }
     },
     "apps": {},
