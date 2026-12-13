@@ -1760,7 +1760,7 @@ def mark(state)
   if found.nil?
     raise(
       :bad_option,
-      "no mark for #{to_s(state)}; a state is running, done, failed, skipped, warn, pass, partial or fail"
+      "no mark for #{to_s(state)}; a state is running, done, failed, skipped, warn, defer, pass, partial or fail"
     )
   end
   found
