@@ -14,7 +14,7 @@ measure width in terminal cells.
 
 use("jisho")
 use("kazu", [:near_within])
-use("kyohi", %i[kind kinds raised refusal why])
+use("kyohi", %i[kinds raised refusal])
 use("moji", %i[checked trim])
 use("retsu", %i[count_where find_first first flat_map is_empty last size zip])
 use("shinsuu", %i[parse_int to_hex_width])
@@ -773,7 +773,7 @@ def at(entry, r)
   else
     ""
   end
-  refusal(kind(r), "at #{where(entry[:path])}#{label}: #{why(r)}")
+  refusal(first(r), "at #{where(entry[:path])}#{label}: #{second(r)}")
 end
 
 def refusals(tree)
@@ -975,7 +975,7 @@ def sheet(theme, rules)
             "selector #{select} holds a character the sheet refuses"
           )
         elsif not is_empty(faults)
-          raise(:bad_option, join(map(why, faults), "; "))
+          raise(:bad_option, join(map(second, faults), "; "))
         end
         {select:, style:}
       end,
@@ -1004,7 +1004,7 @@ def render(tree, target, opts?)
   end
   found = refusals(tree)
   if refuse == :page and not is_empty(found)
-    raise(:render_error, join(map(why, found), "; "), {data: found})
+    raise(:render_error, join(map(second, found), "; "), {data: found})
   end
   html_of(tree, [], {theme: o[:theme], shell: o[:shell]})
 end
@@ -1321,7 +1321,7 @@ def style(node, theme)
   else
     faults = style_faults(s)
     if not is_empty(faults)
-      raise(:bad_option, join(map(why, faults), "; "))
+      raise(:bad_option, join(map(second, faults), "; "))
     end
     out = reduce(
       fn(acc, e)
@@ -2477,7 +2477,7 @@ test "a refused node becomes a marker and its siblings still render"
   assert render(tree, :html) ==
     "<ul><li>one</li><!--gamen:refused unknown_attribute at 1--><!--gamen:refused unknown_tag at 2--><li>three</li></ul>"
   assert kinds(refusals(tree)) == %i[unknown_attribute unknown_tag]
-  assert contains?(why(first(refusals(tree))), "at 1 <li>") == true
+  assert contains?(second(first(refusals(tree))), "at 1 <li>") == true
   assert refusals(view(:p, {}, ["fine"])) == []
 end
 
@@ -2810,7 +2810,7 @@ test "check finds each accessibility fault and nothing on a sound tree"
   ) == %i[bad_url missing_alt]
   assert check(view(:img, {src: "/a"}), [focus_rule]) == []
   assert contains?(
-    why(first(check(view(:div, {}, [view(:img, {src: "/a"})])))),
+    second(first(check(view(:div, {}, [view(:img, {src: "/a"})])))),
     "at 0 <img>"
   ) == true
 end
