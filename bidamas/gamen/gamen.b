@@ -3372,3 +3372,83 @@ test "a memo is dirty only when a recorded signal moved"
   signal_put(a, 5)
   assert dirty?(m[:deps]) == true
 end
+
+@doc """
+machine: typed state - F6's last word. A machine is its transition
+table (state -> events -> next state); send answers the next state, and
+an event the current state does not list is REFUSED by name, never a
+silent no-op. The compiler-side rule (a table with a missing transition
+fails check) joins with the check-stage gate; this word is the runtime
+half.
+
+    send(traffic, machine({green: {go: :yellow}}), :go) == :yellow
+"""
+def machine(table)
+  table
+end
+
+@doc """
+send: move a machine one event - the next state from the table, or a
+named refusal when the current state does not answer that event.
+
+    send(:green, machine({green: {go: :yellow}}), :go) #=> :yellow
+"""
+def send(state, table, event)
+  row = get(table, state)
+  if row.nil?
+    raise(:unknown_state, "the machine has no state #{to_s(state)}")
+  end
+  next_state = get(row, event)
+  if next_state.nil?
+    raise(
+      :illegal_transition,
+      "state #{to_s(state)} does not answer #{to_s(event)}"
+    )
+  end
+  next_state
+end
+
+@doc """
+answers?: the events one state answers - the closed set a UI renders
+its enabled controls from (a control for an unanswered event renders
+disabled, by construction).
+
+    answers?(:green, machine({green: {go: :yellow}})) == [:go]
+"""
+def answers?(state, table)
+  jisho::keys(get(table, state))
+end
+
+@doc """
+states?: every state the machine names - the exhaustive set (the
+check-side rule gates that every transition's target is in it).
+
+    states?(machine({green: {go: :yellow}, yellow: {stop: :red}})) == %i[green yellow]
+"""
+def states?(table)
+  jisho::keys(table)
+end
+
+test "a legal event moves the machine"
+  m = machine({green: {go: :yellow}, yellow: {stop: :red}, red: {go: :green}})
+  assert send(:green, m, :go) == :yellow
+  assert send(:yellow, m, :stop) == :red
+  assert send(:red, m, :go) == :green
+end
+
+test "an illegal event is refused by name"
+  m = machine({green: {go: :yellow}})
+  e = raised(() -> send(:green, m, :stop))
+  assert kyohi::raised_kind(e, [:illegal_transition])
+end
+
+test "an unknown state is refused by name"
+  m = machine({green: {go: :yellow}})
+  e = raised(() -> send(:blue, m, :go))
+  assert kyohi::raised_kind(e, [:unknown_state])
+end
+
+test "answers? names the enabled controls"
+  m = machine({green: {go: :yellow, walk: :yellow}})
+  assert answers?(:green, m) == %i[go walk]
+end
