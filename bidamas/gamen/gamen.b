@@ -17,6 +17,7 @@ use("kazu", [:near_within])
 use("kyohi", %i[kinds raised refusal])
 use("moji", %i[checked trim])
 use("retsu", %i[count_where find_first first flat_map is_empty last size zip])
+use("ronri", [:any])
 use("shinsuu", %i[parse_int to_hex_width])
 
 use("shisutemu", %i[color_default esc_char inks step_marks])
@@ -3299,4 +3300,75 @@ test "writes land before the one flush - no mid-write recompute"
   signal_put(s, 3)
   assert value_of(s) == 3
   assert flush({signals: [s]}, (xs) -> first(xs)) == 3
+end
+
+@doc """
+record: run derive against the store with dependency recording - every
+signal read goes through read_of, which appends the cell to the
+recorder; the answer is the value AND the cells actually read (the
+dependency graph is measured, never declared).
+
+    [v, deps] = record([signal(1), signal(2)], (xs) -> first(xs) + second(xs))
+    v == 3 and size(deps) == 2
+"""
+def record(store, derive)
+  w = cell([])
+  v = derive(map((s) -> read_of(w, s), store))
+  [v, cell_get(w)]
+end
+
+def read_of(w, s)
+  cell_put(w, cons(s, cell_get(w)))
+  cell_get(s)[:value]
+end
+
+@doc """
+dirty?: a memo is dirty when any signal it recorded changed value since
+it last ran - the recorded value travels beside the signal in a pair.
+
+    dirty?([{cell: signal(1), seen: 1}]) #=> false
+"""
+def dirty?(deps)
+  any((d) -> value_of(d[:cell]) != d[:seen], deps)
+end
+
+@doc """
+reframe: the dirty-set flush - recompute only the memos whose recorded
+signals changed, leave the rest cached. One pass, dependency-honest:
+a memo that read nothing stays.
+
+    reframe(store, {count: memo}) recomputes count only when its signals moved
+"""
+def reframe(store, table)
+  map_values(
+    fn(m)
+      if dirty?(m[:deps])
+        [v, deps] = record(store, m[:derive])
+        {value: v, deps:, derive: m[:derive]}
+      else
+        m
+      end
+    end,
+    table
+  )
+end
+
+def map_values(f, m)
+  reduce((acc, k) -> assoc(acc, k, f(get(m, k))), {}, map_entries(m))
+end
+
+test "recording names the signals a run read"
+  a = signal(1)
+  b = signal(2)
+  [v, deps] = record([a, b], (xs) -> first(xs) + second(xs))
+  assert v == 3
+  assert size(deps) == 2
+end
+
+test "a memo is dirty only when a recorded signal moved"
+  a = signal(1)
+  m = {value: 1, deps: [{cell: a, seen: 1}], derive: nil}
+  assert dirty?(m[:deps]) == false
+  signal_put(a, 5)
+  assert dirty?(m[:deps]) == true
 end
