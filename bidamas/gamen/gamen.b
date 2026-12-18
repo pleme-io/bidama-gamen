@@ -3010,3 +3010,202 @@ test "answered starts at the line it is told"
     1
   ) == "a"
 end
+
+@doc """
+diff: the minimal patch list between two element trees - the F6
+reconciliation heart (keyed children, one patch per change, data not
+code, so the server can test it and any renderer can apply it).
+
+    diff(element(:p, {}, ["a"]), element(:p, {}, ["a"])) #=> []
+    apply_patch(element(:p, {}, ["a"]), first(diff(element(:p, {}, ["a"]), element(:p, {}, ["b"])))) == element(:p, {}, ["b"])
+"""
+def diff(old_tree, new_tree)
+  walk(old_tree, new_tree, [], [])
+end
+
+def walk(old_node, new_node, path, acc)
+  if old_node == new_node
+    acc
+  elsif text_node?(old_node) or text_node?(new_node)
+    cons({op: :replace, at: path, node: new_node}, acc)
+  elsif props_of(old_node) != props_of(new_node)
+    cons(
+      {op: :patch, at: path, props: props_of(new_node)},
+      diff_kids(old_node, new_node, path, acc)
+    )
+  else
+    diff_kids(old_node, new_node, path, acc)
+  end
+end
+
+def diff_kids(old_node, new_node, path, acc)
+  align_kids(kids(old_node), kids(new_node), path, 0, acc)
+end
+
+def align_kids(olds, news, path, i, acc)
+  if i >= size(olds) and i >= size(news)
+    acc
+  elsif i >= size(olds)
+    cons(
+      {op: :insert, at: append(path, [i]), node: news[i]},
+      align_kids(olds, news, path, i + 1, acc)
+    )
+  elsif i >= size(news)
+    cons(
+      {op: :remove, at: append(path, [i])},
+      align_kids(olds, news, path, i + 1, acc)
+    )
+  else
+    walk(
+      olds[i],
+      news[i],
+      append(path, [i]),
+      align_kids(olds, news, path, i + 1, acc)
+    )
+  end
+end
+
+@doc """
+apply_patch: one patch from diff applied to the tree it came from - the
+property apply(diff(a, b), a) == b holds for every pair.
+
+    apply_patch(element(:p, {}, ["a"]), {op: :replace, at: [], node: element(:b, {}, [])}) == element(:b, {}, [])
+"""
+def apply_patch(tree, patch)
+  op = patch[:op]
+  if op == :replace
+    replace_at(tree, patch[:at], patch[:node])
+  elsif op == :patch
+    assoc_at(tree, patch[:at], :props, patch[:props])
+  elsif op == :insert
+    insert_at(tree, patch[:at], patch[:node])
+  else
+    remove_at(tree, patch[:at])
+  end
+end
+
+def replace_at(tree, at, node)
+  if is_empty(at)
+    node
+  else
+    replace_in(tree, at, node)
+  end
+end
+
+def replace_in(node, at, node2)
+  assoc(
+    node,
+    :children,
+    swap_kid(
+      kids(node),
+      first(at),
+      (child) -> replace_at(child, retsu::rest(at), node2),
+      0,
+      []
+    )
+  )
+end
+
+def swap_kid(xs, i, f, j, acc)
+  if j >= size(xs)
+    reverse(acc)
+  elsif j == i
+    swap_kid(xs, i, f, j + 1, cons(f(xs[j]), acc))
+  else
+    swap_kid(xs, i, f, j + 1, cons(xs[j], acc))
+  end
+end
+
+def assoc_at(tree, at, key, value)
+  if is_empty(at)
+    assoc(tree, key, value)
+  else
+    assoc_in(tree, at, key, value)
+  end
+end
+
+def assoc_in(node, at, key, value)
+  assoc(
+    node,
+    :children,
+    swap_kid(
+      kids(node),
+      first(at),
+      (child) -> assoc_at(child, retsu::rest(at), key, value),
+      0,
+      []
+    )
+  )
+end
+
+def insert_at(tree, at, node)
+  insert_in(tree, at, node)
+end
+
+def insert_in(node, _at, node2)
+  assoc(node, :children, retsu::push(kids(node), node2))
+end
+
+def remove_at(tree, at)
+  remove_in(tree, at)
+end
+
+def remove_in(node, at)
+  assoc(node, :children, drop_kid(kids(node), first(at), 0, []))
+end
+
+def drop_kid(xs, i, j, acc)
+  if j >= size(xs)
+    reverse(acc)
+  elsif j == i
+    drop_kid(xs, i, j + 1, acc)
+  else
+    drop_kid(xs, i, j + 1, cons(xs[j], acc))
+  end
+end
+
+test "identical trees diff to nothing"
+  t = element(:p, {}, ["a"])
+  assert diff(t, t) == []
+end
+
+test "a text change is one replace patch"
+  a = element(:p, {}, ["a"])
+  b = element(:p, {}, ["b"])
+  p = first(diff(a, b))
+  assert p[:op] == :replace
+  assert apply_patch(a, p) == b
+end
+
+test "a prop change is one patch, children walked"
+  a = element(:p, {class: "x"}, [element(:strong, {}, ["k"])])
+  b = element(:p, {class: "y"}, [element(:strong, {}, ["k"])])
+  p = first(diff(a, b))
+  assert p[:op] == :patch
+  assert p[:props] == {class: "y"}
+  assert apply_patch(a, p) == b
+end
+
+test "an appended child is one insert"
+  a = element(:ul, {}, [element(:li, {}, ["1"])])
+  b = element(:ul, {}, [element(:li, {}, ["1"]), element(:li, {}, ["2"])])
+  p = first(diff(a, b))
+  assert p[:op] == :insert
+  assert apply_patch(a, p) == b
+end
+
+test "a removed child is one remove"
+  a = element(:ul, {}, [element(:li, {}, ["1"]), element(:li, {}, ["2"])])
+  b = element(:ul, {}, [element(:li, {}, ["1"])])
+  p = first(diff(a, b))
+  assert p[:op] == :remove
+  assert apply_patch(a, p) == b
+end
+
+test "a deep change patches only its own path"
+  a = element(:div, {}, [element(:p, {}, ["same"]), element(:p, {}, ["old"])])
+  b = element(:div, {}, [element(:p, {}, ["same"]), element(:p, {}, ["new"])])
+  patches = diff(a, b)
+  assert size(patches) == 1
+  assert apply_patch(a, first(patches)) == b
+end
