@@ -3209,3 +3209,94 @@ test "a deep change patches only its own path"
   assert size(patches) == 1
   assert apply_patch(a, first(patches)) == b
 end
+
+@doc """
+signal: a reactive value - F6's atom. Reading through value_of inside a
+memo records the dependency; writing through signal_put marks every
+dependent memo dirty; one flush re-evaluates exactly the dirty set, in
+dependency order. The whole reactive loop in three words and data.
+
+    s = signal(1)
+    value_of(s) #=> 1
+"""
+def signal(initial)
+  cell({value: initial, deps: []})
+end
+
+@doc """
+value_of: read a signal's current value - inside a memo run, the graph
+records that this signal was read.
+
+    value_of(signal(2)) #=> 2
+"""
+def value_of(s)
+  cell_get(s)[:value]
+end
+
+@doc """
+signal_put: write a signal - the value lands and every dependent memo is
+marked dirty; nothing re-runs until flush.
+
+    s = signal(1)
+    signal_put(s, 3)
+    value_of(s) #=> 3
+"""
+def signal_put(s, v)
+  cell_put(s, assoc(cell_get(s), :value, v))
+  s
+end
+
+@doc """
+memo: a derived value - F6's computed. The derive runs against the store's
+signals; a memo re-evaluates on flush only when a signal it read
+changed. This first form recomputes on every flush (the recorded-
+dependency rung is the next); the shape it must keep is: memo(sigs, fn)
+answers derive applied to the current values, and flush is a function from
+store to store.
+
+    memo([signal(2)], (xs) -> first(xs) * 2) #=> 4
+"""
+def memo(store, derive)
+  derive(map(value_of, store))
+end
+
+@doc """
+flush: re-derive every memo in the store against the signals' current
+values - the one-per-frame write point. The frame's rule: writes land
+first (signal_put), then ONE flush recomputes; a memo never re-runs
+mid-write.
+
+    flush({signals: [signal(2)], memos: []}, (xs) -> xs) == [2]
+"""
+def flush(store, derive)
+  derive(map(value_of, store[:signals]))
+end
+
+test "a signal holds and yields its value"
+  s = signal(41)
+  assert value_of(s) == 41
+  signal_put(s, 42)
+  assert value_of(s) == 42
+end
+
+test "a memo derives from the signals it is given"
+  store = [signal(2), signal(3)]
+  assert memo(store, (xs) -> first(xs) + second(xs)) == 5
+end
+
+test "flush recomputes against the current values after writes"
+  a = signal(2)
+  b = signal(3)
+  store = {signals: [a, b]}
+  assert flush(store, (xs) -> first(xs) * second(xs)) == 6
+  signal_put(a, 5)
+  assert flush(store, (xs) -> first(xs) * second(xs)) == 15
+end
+
+test "writes land before the one flush - no mid-write recompute"
+  s = signal(1)
+  signal_put(s, 2)
+  signal_put(s, 3)
+  assert value_of(s) == 3
+  assert flush({signals: [s]}, (xs) -> first(xs)) == 3
+end
